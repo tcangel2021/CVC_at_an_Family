@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>CVC Adventure Game</title>
+    <style>
+        :root { --gold: #ffeb3b; --green: #4caf50; --red: #f44336; }
+        * { box-sizing: border-box; touch-action: none; -webkit-user-select: none; user-select: none; }
+        
+        body, html { 
+            margin: 0; padding: 0; width: 100%; height: 100%; 
+            overflow: hidden; font-family: 'Comic Sans MS', cursive, sans-serif; 
+            background-color: #5c94fc; 
+        }
+
+        /* FIXED: Matches your file 'background.JPG' exactly */
+        #game-wrapper {
+            width: 100vw; height: 100vh;
+            background: #5c94fc url('background.JPG') no-repeat center center;
+            background-size: cover;
+            display: none; flex-direction: column; position: relative;
+        }
+
+        #overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0,0,0,0.9); z-index: 1000;
+            display: flex; flex-direction: column; justify-content: center; align-items: center; color: white;
+        }
+
+        #start-button {
+            padding: 30px 70px; font-size: 3rem; background: var(--green);
+            color: white; border: 8px solid white; border-radius: 50px; cursor: pointer;
+            box-shadow: 0 10px 0 #2e7d32; margin-bottom: 20px;
+        }
+
+        .instruction-bar { background: rgba(0,0,0,0.7); padding: 15px; text-align: center; border-bottom: 5px solid var(--gold); }
+        h1 { margin: 0; color: white; font-size: 2.5rem; text-shadow: 3px 3px #d32f2f; }
+
+        #game-container { position: relative; flex-grow: 1; width: 100%; }
+
+        .game-item {
+            position: absolute; width: 165px; height: 165px;
+            display: flex; align-items: center; justify-content: center;
+            background: white; border: 6px solid #5d4037; border-radius: 20px;
+            box-shadow: 0 8px 0 rgba(0,0,0,0.2); z-index: 5; overflow: hidden;
+        }
+
+        .game-item.word { font-size: 3.8rem; font-weight: 900; color: #2196f3; }
+        .game-item img { max-width: 90%; max-height: 90%; pointer-events: none; }
+
+        .dragging { transform: scale(1.1); z-index: 100; box-shadow: 0 15px 30px rgba(0,0,0,0.4); }
+        .correct { border-color: var(--green) !important; background: #e8f5e9 !important; opacity: 0.8; pointer-events: none; }
+        .wrong { border-color: var(--red) !important; animation: shake 0.4s; }
+
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 25% { transform: translateX(-15px); } 75% { transform: translateX(15px); } }
+
+        #score-board { position: absolute; top: 100px; right: 20px; font-size: 2.2rem; background: var(--gold); padding: 10px 25px; border-radius: 15px; border: 4px solid #f57f17; z-index: 10; }
+        #feedback { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%) scale(0); font-size: 200px; z-index: 200; pointer-events: none; transition: 0.3s; }
+    </style>
+</head>
+<body>
+
+    <div id="overlay">
+        <button id="start-button" onclick="launch()">START GAME</button>
+        <p style="font-size: 1.2rem;">Ready for the ViewBoard!</p>
+    </div>
+
+    <div id="game-wrapper">
+        <div class="instruction-bar"><h1>MATCH THE PICTURES!</h1></div>
+        <div id="score-board">⭐ <span id="star-count">0</span></div>
+        <div id="game-container"></div>
+        <div id="feedback"></div>
+    </div>
+
+    <script>
+        const WORDS_DATABASE = [
+            { id: 'hat', word: 'hat', img: 'hat.PNG' },
+            { id: 'fat', word: 'fat', img: 'fat.JPEG' },
+            { id: 'van', word: 'van', img: 'van.JPEG' },
+            { id: 'cat', word: 'cat', img: 'cat.JPEG' },
+            { id: 'mat', word: 'mat', img: 'mat.PNG' },
+            { id: 'fan', word: 'fan', img: 'fan.PNG' },
+            { id: 'can', word: 'can', img: 'can.PNG' }, 
+            { id: 'ran', word: 'ran', img: 'ran.PNG' }  
+        ];
+
+        let activeElement = null, score = 0, currentPairs = 0;
+
+        function launch() {
+            const doc = document.documentElement;
+            if (doc.requestFullscreen) doc.requestFullscreen();
+            else if (doc.webkitRequestFullscreen) doc.webkitRequestFullscreen();
+            
+            document.getElementById('overlay').style.display = 'none';
+            document.getElementById('game-wrapper').style.display = 'flex';
+            init();
+        }
+
+        function init() {
+            const container = document.getElementById('game-container');
+            container.innerHTML = ''; 
+            score = 0;
+            document.getElementById('star-count').innerText = score;
+
+            const round = [...WORDS_DATABASE].sort(() => 0.5 - Math.random()).slice(0, 6);
+            currentPairs = round.length;
+            const els = [];
+
+            round.forEach(d => {
+                els.push(createItem(d.id, d.word, 'word'));
+                els.push(createItem(d.id, d.img, 'pic'));
+            });
+
+            els.sort(() => 0.5 - Math.random()).forEach(el => {
+                container.appendChild(el);
+                animate(el);
+            });
+            speak("Ready? Match the cards!");
+        }
+
+        function createItem(id, content, type) {
+            const el = document.createElement('div');
+            el.className = `game-item ${type}`;
+            el.dataset.id = id; el.dataset.type = type;
+            
+            if(type === 'word') {
+                el.innerText = content;
+            } else {
+                const img = new Image();
+                img.src = content;
+                img.onerror = () => {
+                    el.style.backgroundColor = '#ffcdd2';
+                    el.innerHTML = `<small style="font-size:10px; color:red; text-align:center;">Name Error:<br>${content}</small>`;
+                };
+                el.appendChild(img);
+            }
+
+            el.style.left = `${Math.random() * (window.innerWidth - 180) + 20}px`;
+            el.style.top = `${Math.random() * (window.innerHeight - 300) + 120}px`;
+
+            el.addEventListener('mousedown', start);
+            el.addEventListener('touchstart', start, {passive: false});
+            return el;
+        }
+
+        function start(e) {
+            if (activeElement || e.currentTarget.classList.contains('correct')) return;
+            const ev = e.touches ? e.touches[0] : e;
+            if (e.touches) e.preventDefault();
+            activeElement = e.currentTarget;
+            activeElement.classList.add('dragging');
+            activeElement.ox = ev.clientX - activeElement.offsetLeft;
+            activeElement.oy = ev.clientY - activeElement.offsetTop;
+            document.addEventListener('mousemove', move);
+            document.addEventListener('touchmove', move, {passive: false});
+            document.addEventListener('mouseup', end);
+            document.addEventListener('touchend', end);
+        }
+
+        function move(e) {
+            if (!activeElement) return;
+            const ev = e.touches ? e.touches[0] : e;
+            activeElement.style.left = (ev.clientX - activeElement.ox) + 'px';
+            activeElement.style.top = (ev.clientY - activeElement.oy) + 'px';
+        }
+
+        function end() {
+            if (!activeElement) return;
+            const target = check();
+            if (target && target.dataset.id === activeElement.dataset.id && target.dataset.type !== activeElement.dataset.type) {
+                activeElement.classList.add('correct'); target.classList.add('correct');
+                score++; document.getElementById('star-count').innerText = score;
+                pop('✓', '#4caf50'); 
+                speak(activeElement.dataset.id);
+                if(score === currentPairs) {
+                    setTimeout(() => { speak("You win!"); init(); }, 1200);
+                }
+            } else if (target) {
+                activeElement.classList.add('wrong'); target.classList.add('wrong');
+                pop('✗', '#f44336');
+                setTimeout(() => { activeElement.classList.remove('wrong'); target.classList.remove('wrong'); }, 400);
+            }
+            activeElement.classList.remove('dragging'); activeElement = null;
+            document.removeEventListener('mousemove', move); document.removeEventListener('touchmove', move);
+        }
+
+        function check() {
+            const r1 = activeElement.getBoundingClientRect();
+            const others = document.querySelectorAll('.game-item:not(.dragging):not(.correct)');
+            for (let it of others) {
+                const r2 = it.getBoundingClientRect();
+                if (!(r1.right < r2.left || r1.left > r2.right || r1.bottom < r2.top || r1.top > r2.bottom)) return it;
+            }
+        }
+
+        function pop(s, c) {
+            const f = document.getElementById('feedback');
+            f.innerText = s; f.style.color = c;
+            f.style.transform = 'translate(-50%, -50%) scale(1)';
+            setTimeout(() => f.style.transform = 'translate(-50%, -50%) scale(0)', 500);
+        }
+
+        function animate(el) {
+            let x = parseFloat(el.style.left), y = parseFloat(el.style.top);
+            let dx = (Math.random() - 0.5) * 0.7, dy = (Math.random() - 0.5) * 0.7;
+            function s() {
+                if (el.classList.contains('correct') || el === activeElement) { requestAnimationFrame(s); return; }
+                x += dx; y += dy;
+                if (x < 0 || x > window.innerWidth - 170) dx *= -1;
+                if (y > window.innerHeight - 170 || y < 100) dy *= -1;
+                el.style.left = x + 'px'; el.style.top = y + 'px';
+                requestAnimationFrame(s);
+            }
+            requestAnimationFrame(s);
+        }
+
+        function speak(t) {
+            const m = new SpeechSynthesisUtterance(t);
+            m.rate = 0.8; window.speechSynthesis.speak(m);
+        }
+    </script>
+</body>
+</html>
